@@ -19,6 +19,11 @@ FETCH_TIMEOUT = 120
 LOCAL_TIMEOUT = 60
 
 
+# Tracked files that Home Assistant rewrites itself (.HA_VERSION on every upgrade). A local edit of
+# one never blocks an install.
+HOST_OWNED = frozenset({".HA_VERSION"})
+
+
 class GitError(Exception):
     """A git command failed; the message is shown to the user."""
 
@@ -163,6 +168,25 @@ class Git:
         if tree.startswith("120000 "):
             return file.is_symlink() and os.fsencode(os.readlink(file)) == res.stdout
         return file.is_file() and not file.is_symlink() and file.read_bytes() == res.stdout
+
+    def classify_dirty(self, target: str) -> tuple[list[str], list[str]]:
+        """Split the dirty files into (blocking, to restore before the update).
+
+        Files equal to `target` are restored (the update makes the same change). Host-owned files
+        (HOST_OWNED, rewritten by Home Assistant itself) never block: they are restored only when
+        the update changes them, and otherwise left alone.
+        """
+        blocked: list[str] = []
+        restore: list[str] = []
+        for path in self.dirty():
+            if self.same_as(target, path):
+                restore.append(path)
+            elif path in HOST_OWNED:
+                if self.show(self.head(), path) != self.show(target, path):
+                    restore.append(path)
+            else:
+                blocked.append(path)
+        return blocked, restore
 
     def has_remote(self, name: str) -> bool:
         return name in self._run("remote").stdout.split()

@@ -7,7 +7,6 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 
 from homeassistant.config import async_check_ha_config_file
@@ -60,7 +59,6 @@ class Status:
     blocked: list[str] = field(default_factory=list)
     ci: str = UNKNOWN
     compare_url: str | None = None
-    ha_version: str | None = None  # the checkout's .HA_VERSION, for the hint when it blocks
     require_ci: bool = False
 
     @property
@@ -74,7 +72,7 @@ class Status:
         if not self.update_available:
             return None
         return changelog.notes(self.commits, self.changes, self.ci, self.verdict, self.blocked,
-                               self.compare_url, self.fast_forward, self.ha_version, self.require_ci)
+                               self.compare_url, self.fast_forward, self.require_ci)
 
 
 class InstallError(HomeAssistantError):
@@ -105,12 +103,6 @@ class GitConfigCoordinator(DataUpdateCoordinator[Status]):
     @property
     def _require_ci(self) -> bool:
         return bool(self.config_entry.options.get(OPT_REQUIRE_CI, False))
-
-    def _ha_version(self) -> str | None:
-        try:
-            return Path(self.git.path, ".HA_VERSION").read_text().strip() or None
-        except OSError:
-            return None
 
     # --- checking --------------------------------------------------------------------------------
 
@@ -153,12 +145,11 @@ class GitConfigCoordinator(DataUpdateCoordinator[Status]):
         verdict = needs_restart(
             paths, lambda p: (git.show(installed, p), git.show(head, p)),
             self._packages_dir, self._globs(OPT_RESTART_GLOBS), self._globs(OPT_RELOAD_GLOBS))
-        blocked = [p for p in git.dirty() if not git.same_as(head, p)]
+        blocked, _ = git.classify_dirty(head)
         return Status(
             installed, head, update_available=True, fast_forward=ff,
             commits=git.log(installed, head), changes=changes, verdict=verdict, blocked=blocked,
             compare_url=f"{GITHUB_WEB}/{self.repository}/compare/{installed[:12]}...{head[:12]}",
-            ha_version=self._ha_version() if ".HA_VERSION" in blocked else None,
             require_ci=self._require_ci,
         )
 
@@ -248,11 +239,9 @@ class GitConfigCoordinator(DataUpdateCoordinator[Status]):
         git = self.git
         if not git.has_commit(target):
             git.fetch(self.branch)
-        dirty = git.dirty()
-        same = [p for p in dirty if git.same_as(target, p)]
-        blocked = [p for p in dirty if p not in same]
+        blocked, same = git.classify_dirty(target)
         if blocked:
-            hints = blocked_hints(blocked, self._ha_version())
+            hints = blocked_hints(blocked)
             raise InstallError(
                 "Local changes to tracked files block the install. Commit them to the repository "
                 "or undo them on the host: " + ", ".join(blocked[:20]) + "".join(f" {h}" for h in hints))

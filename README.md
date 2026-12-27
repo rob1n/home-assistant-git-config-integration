@@ -16,10 +16,10 @@ deploy script.
   1. Refuses if the branch moved on since the update was shown (review the new changelog first), or,
      with **Require CI to pass** on, if the commit's GitHub checks haven't passed.
      Refuses if tracked files in the checkout have local changes (it lists them), so nothing edited
-     on the host is overwritten. A local edit that equals the new version doesn't count. Two usual
-     cases get a hint: after a Home Assistant upgrade, commit the new version to `.HA_VERSION`; after
-     an edit in the automation, script or scene editor, copy that file into the repository and
-     commit it.
+     on the host is overwritten. A local edit that equals the new version doesn't count. `.HA_VERSION`, which Home Assistant
+     rewrites on every upgrade, never blocks: it is left alone, or reset when the update changes it.
+     After an edit in the automation, script or scene editor, copy that file into the repository
+     and commit it (the changelog says so).
   2. Optionally creates a backup first (Home Assistant only, without the database).
   3. Fetches the branch over HTTPS. The token is passed per command and never written to
      `.git/config`; the checkout's own `origin` remote is left alone.

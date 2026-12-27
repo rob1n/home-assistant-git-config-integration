@@ -226,7 +226,7 @@ async def test_scheduled_check_skips_git_during_install(hass, repos, setup, chec
     assert repos.head() == repos.remote_head()
 
 
-async def test_ha_version_hint_when_upgraded(hass, repos, setup):
+async def test_ha_version_rewritten_by_an_upgrade_never_blocks(hass, repos, setup):
     entry, _ = setup
     repos.commit({".HA_VERSION": "2026.10.4\n"}, "Track the version")
     await refresh(hass, entry)
@@ -234,9 +234,23 @@ async def test_ha_version_hint_when_upgraded(hass, repos, setup):
     repos.commit({"packages/lights.yaml": "input_boolean: {}\n"}, "Edit")
     (repos.checkout / ".HA_VERSION").write_text("2026.11.0\n")  # what an upgrade does
     await refresh(hass, entry)
-    assert "commit the new version (2026.11.0)" in entry.runtime_data.data.notes
-    with pytest.raises(HomeAssistantError, match=r"\.HA_VERSION.*commit the new version \(2026\.11\.0\)"):
-        await install(hass)
+    assert not entry.runtime_data.data.blocked
+    await install(hass)
+    assert repos.head() == repos.remote_head()
+    assert (repos.checkout / ".HA_VERSION").read_text() == "2026.11.0\n"  # left alone
+
+
+async def test_ha_version_is_restored_when_the_update_changes_it(hass, repos, setup):
+    entry, _ = setup
+    repos.commit({".HA_VERSION": "2026.10.4\n"}, "Track the version")
+    await refresh(hass, entry)
+    await install(hass)
+    repos.commit({".HA_VERSION": "2026.11.1\n"}, "Bump")
+    (repos.checkout / ".HA_VERSION").write_text("2026.11.0\n")
+    await refresh(hass, entry)
+    assert not entry.runtime_data.data.blocked
+    await install(hass)
+    assert (repos.checkout / ".HA_VERSION").read_text() == "2026.11.1\n"
 
 
 async def test_removing_the_entry_drops_the_restart_repair(hass, repos, setup):
